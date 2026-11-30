@@ -55,6 +55,31 @@ class LLMClient:
         response = self.client.chat.completions.create(**kwargs)
         return response.choices[0].message
 
+    def chat_text(
+        self,
+        messages: list,
+        model: str = None,
+        temperature: float = None,
+        max_tokens: int = None,
+        tools: list = None,
+        tool_choice: str = "auto",
+        timeout: float = None,
+    ) -> str:
+        """Send a text completion and return content for isolated council seats."""
+        kwargs = {
+            "model": model or self.model,
+            "messages": messages,
+            "temperature": self.temperature if temperature is None else temperature,
+            "max_tokens": self.max_tokens if max_tokens is None else max_tokens,
+        }
+        if tools:
+            kwargs["tools"] = tools
+            kwargs["tool_choice"] = tool_choice
+        if timeout is not None:
+            kwargs["timeout"] = timeout
+        response = self.client.chat.completions.create(**kwargs)
+        return response.choices[0].message.content or ""
+
     def chat_with_image(
         self,
         messages: list,
