@@ -36,6 +36,13 @@ class ChatResponse(BaseModel):
     transcribed: Optional[str] = None  # filled for audio requests
 
 
+class CouncilRequest(BaseModel):
+    message: str
+    mode: Optional[str] = None
+    include_trace: bool = True
+    evidence: Optional[list[dict]] = None
+
+
 class ImageChatRequest(BaseModel):
     message: str
     image_url: str  # public URL or base64 data URI
@@ -76,6 +83,42 @@ async def reset_chat():
     """Reset conversation history."""
     agent.reset()
     return {"status": "ok", "message": "Conversation reset"}
+
+
+@app.post("/council")
+async def council(req: CouncilRequest):
+    """Run independent multi-seat or same-model council deliberation."""
+    if not req.message.strip():
+        raise HTTPException(status_code=400, detail="Message cannot be empty")
+    if not config.get("council.enabled", False):
+        raise HTTPException(status_code=409, detail="Council deliberation is disabled")
+    try:
+        from core.council import CouncilOrchestrator, Evidence
+        evidence = [
+            Evidence(
+                evidence_id=item["evidence_id"],
+                source=item["source"],
+                retrieved_at=item["retrieved_at"],
+                excerpt=item["excerpt"],
+                relevance=item.get("relevance", "high"),
+                access=item.get("access", "public"),
+            )
+            for item in (req.evidence or [])
+        ]
+        result = CouncilOrchestrator().deliberate(
+            req.message,
+            evidence=evidence,
+            mode=req.mode,
+        )
+        payload = result.to_dict()
+        if not req.include_trace:
+            payload.pop("audit", None)
+            payload.pop("evidence", None)
+        return payload
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.get("/skills")

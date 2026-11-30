@@ -57,6 +57,37 @@ def run_cli():
                     agent.reset()
                     console.print(f"[yellow]{_('Conversation reset')}[/yellow]")
                     continue
+                elif user_input.lower().startswith("/council"):
+                    parts = user_input.split(maxsplit=2)
+                    mode = None
+                    if len(parts) >= 2 and parts[1].lower() in ("same", "three_model", "mixed"):
+                        mode = "same_model" if parts[1].lower() == "same" else parts[1].lower()
+                        question = parts[2].strip() if len(parts) >= 3 else ""
+                    else:
+                        question = user_input[len("/council"):].strip()
+                    if not question:
+                        console.print("[red]Usage: /council [same|three_model|mixed] <question>[/red]")
+                        continue
+                    if not config.get("council.enabled", False):
+                        console.print("[yellow]Council is disabled. Enable it in config.yaml.[/yellow]")
+                        continue
+                    try:
+                        from core.council import CouncilOrchestrator
+                        with console.status("[bold cyan]三席位审议中...[/bold cyan]", spinner="dots"):
+                            result = CouncilOrchestrator().deliberate(question, mode=mode)
+                        console.print(Panel(
+                            Markdown(result.answer),
+                            title=f"Council [{result.mode}] · {result.confidence}",
+                            border_style="cyan",
+                        ))
+                        if result.disagreements:
+                            console.print("[yellow]分歧/未决事项[/yellow]")
+                            for item in result.disagreements:
+                                console.print(f"• {item}")
+                        console.print(f"[dim]Trace: {result.trace_id}[/dim]")
+                    except Exception as exc:
+                        console.print(f"[red]Council error: {exc}[/red]")
+                    continue
                 elif cmd == "/skills":
                     skills = agent.registry.list_skills()
                     console.print(Panel(
@@ -70,6 +101,7 @@ def run_cli():
                         _("/help              - Show help\n"
                           "/reset             - Reset conversation history\n"
                           "/skills            - Show registered skills\n"
+                          "/council [same|three_model|mixed] <q> - Run independent council deliberation\n"
                           "/workflows         - List running workflow services\n"
                           "/image <path|url>  - Send an image for visual analysis\n"
                           "/voice [seconds]   - Record microphone and transcribe (default 5s)\n"

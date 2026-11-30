@@ -192,7 +192,8 @@ Save to knowledge base? (y/N) > y
 ```
 
 > 支持格式：`.pdf` `.docx` `.xlsx` `.xls` `.eml` `.txt`
-
+## 🏛️ 多模型审议方案
+SkillAgent 的“三巨头审议”设计与审计记录见 [三巨头式审议方案与审计记录](docs/council-deliberation.md)。该方案支持三模型、同模型多角度和混合席位，并要求首轮结论独立、证据来源可追踪、盲评匿名、最终综合独立。
 ---
 
 ## 🌐 REST API
@@ -202,6 +203,7 @@ Save to knowledge base? (y/N) > y
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | POST | `/chat` | 文本对话 `{"message": "..."}` |
+| POST | `/council` | 多席位审议 `{"message": "...", "mode": "three_model", "include_trace": true}` |
 | POST | `/chat/image` | 图像对话，传入 URL 或 base64 |
 | POST | `/chat/audio` | 上传音频文件，返回转写文本和回复 |
 | POST | `/upload/document` | 上传文档，支持问答和存入知识库 |

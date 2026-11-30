@@ -27,6 +27,34 @@ Send a message to the agent and get a response.
 
 ---
 
+### POST `/council`
+
+**Council Deliberation**
+
+Run independent multi-seat or same-model council deliberation.
+
+**Request Body** (`application/json`):
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `message` | string | ✓ | Original question or task |
+| `mode` | string |  | `three_model`, `same_model`, or `mixed` |
+| `include_trace` | boolean |  | Include evidence and audit trace; default `true` |
+| `evidence` | array |  | Evidence objects with `evidence_id`, `source`, `retrieved_at`, and `excerpt` |
+
+**Successful Response** includes `trace_id`, `answer`, `confidence`, `disagreements`, `evidence`, `seat_status`, and `audit`.
+
+**Responses:**
+
+| Status | Description |
+|--------|-------------|
+| 200 | Successful Response |
+| 400 | Message is empty |
+| 409 | Council is disabled or misconfigured |
+| 500 | Internal deliberation failure |
+
+---
+
 ### POST `/chat/audio`
 
 **Chat With Audio**
