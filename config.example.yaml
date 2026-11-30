@@ -75,6 +75,57 @@ agent:
   # Conversation turns to retain in context
   max_history: 20
 
+# ============================================================
+# Multi-model / multi-angle council deliberation (optional)
+# ============================================================
+# When enabled, the orchestrator fans out independent analyst roles, collects
+# structured conclusions, runs a blind review round, and delegates synthesis
+# to a separate writer. It does not expose sub-agent replies to the user.
+council:
+  enabled: false
+  mode: "three_model" # three_model | same_model | mixed
+  timeout_seconds: 60
+  max_rounds: 2
+  min_agreement: 0.67
+  require_citations: true
+  allow_tools: false
+
+  # Each seat can use a different provider/base_url/model, or reuse the same
+  # model with a different reviewer role.
+  seats:
+    - id: "seat_a"
+      name: "风险与证据审查"
+      model: "gpt-4o"
+      base_url: "https://api.openai.com/v1"
+      api_key_env: "OPENAI_API_KEY"
+      role: "evidence"
+    - id: "seat_b"
+      name: "反方与边界审查"
+      model: "claude-3-7-sonnet"
+      base_url: "https://api.anthropic.com/v1"
+      api_key_env: "ANTHROPIC_API_KEY"
+      role: "contrarian"
+    - id: "seat_c"
+      name: "可执行性审查"
+      model: "gemini-2.5-pro"
+      base_url: "https://generativelanguage.googleapis.com/v1beta/openai/"
+      api_key_env: "GEMINI_API_KEY"
+      role: "practical"
+
+  # Independent seats in blind review only receive evidence claims and
+  # anonymous candidate conclusions, never the other reviewers' identities.
+  reviewer_roles:
+    - "accuracy"
+    - "missing_evidence"
+    - "counterexample"
+
+  writer:
+    id: "writer"
+    name: "最终综合"
+    model: "gpt-4o"
+    base_url: "https://api.openai.com/v1"
+    api_key_env: "OPENAI_API_KEY"
+
 api:
   host: "0.0.0.0"
   port: 8000
