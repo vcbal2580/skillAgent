@@ -21,31 +21,9 @@ class Agent:
 
     def register_default_skills(self):
         """Register all built-in skills."""
-        from skills.web_search import WebSearchSkill
-        from skills.knowledge_skill import KnowledgeSkill
-        from skills.datetime_skill import DateTimeSkill
-        from skills.weather_skill import WeatherSkill
-        from skills.divination_skill import DivinationSkill
-        from skills.tarot_career_skill import TarotCareerSkill
-        from skills.lucky_today_skill import LuckyTodaySkill
-        from skills.almanac_skill import AlmanacSkill
-        from skills.document_skill import DocumentSkill
-        from skills.wecom_notify_skill import WeComNotifySkill
-        from skills.git_summary_skill import GitSummarySkill
-        from skills.news_workflow_skill import NewsWorkflowSkill
-
-        self.registry.register(WebSearchSkill())
-        self.registry.register(KnowledgeSkill())
-        self.registry.register(DateTimeSkill())
-        self.registry.register(WeatherSkill())
-        self.registry.register(DivinationSkill())
-        self.registry.register(TarotCareerSkill())
-        self.registry.register(LuckyTodaySkill())
-        self.registry.register(AlmanacSkill())
-        self.registry.register(DocumentSkill())
-        self.registry.register(WeComNotifySkill())
-        self.registry.register(GitSummarySkill())
-        self.registry.register(NewsWorkflowSkill())
+        from skills.registry import builtin_skills
+        for skill_type in builtin_skills():
+            self.registry.register(skill_type())
 
     # ------------------------------------------------------------------
     # Multimodal entry points

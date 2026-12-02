@@ -36,6 +36,10 @@ def setup(language: str) -> None:
     _active_language = language
 
 
+def active_language() -> str:
+    return _active_language
+
+
 def _load(language: str) -> dict:
     """Load (and cache) the prompt YAML for *language*.
 

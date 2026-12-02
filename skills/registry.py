@@ -2,8 +2,26 @@
 Skill registry - manages skill registration and dispatch.
 """
 
-from typing import Any
+from core.config import config
 from skills.base import BaseSkill
+
+
+def builtin_skills() -> tuple[type[BaseSkill], ...]:
+    from skills.web_search import WebSearchSkill
+    from skills.knowledge_skill import KnowledgeSkill
+    from skills.datetime_skill import DateTimeSkill
+    from skills.weather_skill import WeatherSkill
+    from skills.divination_skill import DivinationSkill
+    from skills.tarot_career_skill import TarotCareerSkill
+    from skills.lucky_today_skill import LuckyTodaySkill
+    from skills.almanac_skill import AlmanacSkill
+    from skills.document_skill import DocumentSkill
+    from skills.wecom_notify_skill import WeComNotifySkill
+    from skills.git_summary_skill import GitSummarySkill
+    from skills.news_workflow_skill import NewsWorkflowSkill
+    return (WebSearchSkill, KnowledgeSkill, DateTimeSkill, WeatherSkill, DivinationSkill,
+            TarotCareerSkill, LuckyTodaySkill, AlmanacSkill, DocumentSkill,
+            WeComNotifySkill, GitSummarySkill, NewsWorkflowSkill)
 
 
 class SkillRegistry:
@@ -38,7 +56,12 @@ class SkillRegistry:
 
     def get_openai_tools(self) -> list[dict]:
         """Get all skills as OpenAI tool definitions."""
-        return [skill.get_tool_definition() for skill in self._skills.values()]
+        tools = [skill.get_tool_definition() for skill in self._skills.values()]
+        if config.get("rsi.enabled", False) is True:
+            from core.prompt_loader import active_language
+            from core.rsi import active_descriptions, with_descriptions, database_path
+            tools = with_descriptions(tools, active_descriptions(database_path(), active_language()))
+        return tools
 
     def list_skills(self) -> list[str]:
         """List all registered skill names."""

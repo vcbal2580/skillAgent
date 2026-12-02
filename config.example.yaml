@@ -54,6 +54,12 @@ storage:
   # SQLite conversation history path
   db_path: "./data/agent.db"
 
+# Optional skill-description releases. Initialize the separate DB with
+# python -m core.rsi_cli init before starting an enabled Agent.
+rsi:
+  enabled: false
+  db_path: "./data/rsi.db"
+
 agent:
   # System prompt sent to the LLM on every conversation.
   # Option A: write inline (below)

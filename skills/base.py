@@ -58,13 +58,12 @@ class BaseSkill(ABC):
         merged in via prompt_loader so LLM-facing text reflects the active
         language without touching skill logic.
         """
-        from core.prompt_loader import overlay
-        base = {
-            "type": "function",
-            "function": {
-                "name": self.name,
-                "description": self.description,
-                "parameters": self.parameters,
-            },
-        }
-        return overlay(self.name, base)
+        return tool_definition(self.name, self.description, self.parameters)
+
+
+def tool_definition(name: str, description: str, parameters: dict) -> dict:
+    from core.prompt_loader import overlay
+    return overlay(name, {
+        "type": "function",
+        "function": {"name": name, "description": description, "parameters": parameters},
+    })
