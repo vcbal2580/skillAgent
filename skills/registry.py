@@ -3,7 +3,11 @@ Skill registry - manages skill registration and dispatch.
 """
 
 from core.config import config
+from core.diagnostics import get_logger, timing_event
 from skills.base import BaseSkill
+
+
+logger = get_logger("skills")
 
 
 def builtin_skills() -> tuple[type[BaseSkill], ...]:
@@ -50,7 +54,8 @@ class SkillRegistry:
         if not skill:
             return f"Error: Unknown skill '{name}'"
         try:
-            return skill.execute(**kwargs)
+            with timing_event(logger, "skill.execute", skill=name, arguments=len(kwargs)):
+                return skill.execute(**kwargs)
         except Exception as e:
             return f"Error executing {name}: {str(e)}"
 

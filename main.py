@@ -252,6 +252,10 @@ def main():
 
     # Load config first so i18n can read the language setting
     config.load(args.config)
+    from core.diagnostics import get_logger, setup_logging
+    setup_logging()
+    get_logger("startup").info("event=startup.complete mode=%s log_file=%s",
+                               args.mode, config.get("logging.file", "./data/logs/skillagent.log"))
 
     # Initialise i18n (UI strings) and prompt_loader (LLM-facing prompts)
     from core.i18n import setup as i18n_setup

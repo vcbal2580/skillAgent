@@ -7,7 +7,11 @@ import json
 from core.llm import LLMClient
 from core.context import ContextManager
 from core.config import config
+from core.diagnostics import get_logger, request_trace, timing_event
 from skills.registry import SkillRegistry
+
+
+logger = get_logger("agent")
 
 
 class Agent:
@@ -74,32 +78,33 @@ class Agent:
         Process user input and return agent response.
         Handles multi-turn tool calling automatically.
         """
-        self.context.add_user_message(user_input)
+        with request_trace("chat", modality="text", input_chars=len(user_input)):
+            self.context.add_user_message(user_input)
 
-        tools = self.registry.get_openai_tools()
-        iterations = 0
+            tools = self.registry.get_openai_tools()
+            iterations = 0
 
-        while iterations < self.max_tool_calls:
-            iterations += 1
+            while iterations < self.max_tool_calls:
+                iterations += 1
 
-            # Call LLM
-            response_msg = self.llm.chat(
-                messages=self.context.get_messages(),
-                tools=tools if tools else None,
-            )
+                # Call LLM
+                response_msg = self.llm.chat(
+                    messages=self.context.get_messages(),
+                    tools=tools if tools else None,
+                )
 
-            # If no tool calls, we have the final answer
-            if not response_msg.tool_calls:
-                answer = response_msg.content or ""
-                self.context.add_assistant_message(answer)
-                return answer
+                # If no tool calls, we have the final answer
+                if not response_msg.tool_calls:
+                    answer = response_msg.content or ""
+                    self.context.add_assistant_message(answer)
+                    return answer
 
-            # Process tool calls
-            self.context.add_assistant_tool_calls(response_msg)
-            self._execute_tool_calls(response_msg)
+                # Process tool calls
+                self.context.add_assistant_tool_calls(response_msg)
+                self._execute_tool_calls(response_msg)
 
-        # Exhausted tool-call iterations - ask LLM for a final answer without tools
-        return self._finalize()
+            # Exhausted tool-call iterations - ask LLM for a final answer without tools
+            return self._finalize()
 
     # ------------------------------------------------------------------
     # Private helpers
@@ -131,7 +136,8 @@ class Agent:
                 func_args = json.loads(tool_call.function.arguments)
             except json.JSONDecodeError:
                 func_args = {}
-            result = self.registry.execute(func_name, func_args)
+            with timing_event(logger, "agent.tool_call", skill=func_name):
+                result = self.registry.execute(func_name, func_args)
             self.context.add_tool_result(
                 tool_call_id=tool_call.id,
                 name=func_name,

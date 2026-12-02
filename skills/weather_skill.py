@@ -11,8 +11,12 @@ import json
 import urllib.request
 import urllib.parse
 from datetime import datetime
+from urllib.parse import urlsplit
 
+from core.diagnostics import get_logger, get_trace_id, timing_event
 from skills.base import BaseSkill
+
+logger = get_logger("weather")
 
 # WMO Weather interpretation codes → Chinese description
 _WMO: dict[int, str] = {
@@ -35,9 +39,13 @@ def _wmo(code: int | str) -> str:
     return _WMO.get(int(code), f"未知({code})")
 
 def _get_json(url: str, timeout: int = 10) -> dict:
-    req = urllib.request.Request(url, headers={"User-Agent": "VcbalAgent/1.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode())
+    parsed = urlsplit(url)
+    endpoint = f"{parsed.netloc}{parsed.path}"
+    with timing_event(logger, "weather.http", endpoint=endpoint, timeout_seconds=timeout):
+        req = urllib.request.Request(url, headers={"User-Agent": "VcbalAgent/1.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            payload = r.read()
+            return json.loads(payload.decode())
 
 
 class WeatherSkill(BaseSkill):
@@ -137,14 +145,17 @@ class WeatherSkill(BaseSkill):
         try:
             # 1. Resolve location: city name → nominatim, or IP → ip-api.com
             if city:
-                lat, lon, display_name = self._geocode(city)
+                with timing_event(logger, "weather.geocode", mode="city"):
+                    lat, lon, display_name = self._geocode(city)
                 location_note = ""
             else:
-                lat, lon, display_name = self._geolocate_by_ip()
+                with timing_event(logger, "weather.geolocate", mode="ip"):
+                    lat, lon, display_name = self._geolocate_by_ip()
                 location_note = "  (根据 IP 推断)"
 
             # 2. Fetch weather
-            w = self._fetch_weather(lat, lon, days)
+            with timing_event(logger, "weather.forecast", days=days):
+                w = self._fetch_weather(lat, lon, days)
 
             # 3. Format current conditions
             cur = w["current"]
@@ -199,4 +210,9 @@ class WeatherSkill(BaseSkill):
             return "\n".join(lines)
 
         except Exception as e:
+            logger.exception(
+                "trace=%s event=weather.execute.error error=%r",
+                get_trace_id(),
+                e,
+            )
             return f"天气查询失败：{e}"

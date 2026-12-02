@@ -54,6 +54,15 @@ storage:
   # SQLite conversation history path
   db_path: "./data/agent.db"
 
+logging:
+  # INFO records each agent request, LLM call, skill, and external HTTP phase.
+  # Use DEBUG for the most verbose Python log level (timing events are INFO).
+  level: "INFO"
+  console: true
+  file: "./data/logs/skillagent.log"
+  max_bytes: 5000000
+  backup_count: 3
+
 # Optional skill-description releases. Initialize the separate DB with
 # python -m core.rsi_cli init before starting an enabled Agent.
 rsi:

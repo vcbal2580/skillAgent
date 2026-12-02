@@ -8,9 +8,13 @@ from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING
 from core.config import config
+from core.diagnostics import timing_event, get_logger
 
 if TYPE_CHECKING:
     from openai import OpenAI
+
+
+logger = get_logger("llm")
 
 
 class LLMClient:
@@ -60,7 +64,14 @@ class LLMClient:
             kwargs["tools"] = tools
             kwargs["tool_choice"] = tool_choice
 
-        response = self.client.chat.completions.create(**kwargs)
+        with timing_event(
+            logger,
+            "llm.chat",
+            model=self.model,
+            messages=len(messages),
+            tools=len(tools or []),
+        ):
+            response = self.client.chat.completions.create(**kwargs)
         return response.choices[0].message
 
     def chat_text(
@@ -85,7 +96,14 @@ class LLMClient:
             kwargs["tool_choice"] = tool_choice
         if timeout is not None:
             kwargs["timeout"] = timeout
-        response = self.client.chat.completions.create(**kwargs)
+        with timing_event(
+            logger,
+            "llm.chat_text",
+            model=kwargs["model"],
+            messages=len(messages),
+            tools=len(tools or []),
+        ):
+            response = self.client.chat.completions.create(**kwargs)
         return response.choices[0].message.content or ""
 
     def chat_with_image(
@@ -138,7 +156,14 @@ class LLMClient:
             kwargs["tools"] = tools
             kwargs["tool_choice"] = tool_choice
 
-        response = self.client.chat.completions.create(**kwargs)
+        with timing_event(
+            logger,
+            "llm.chat_with_image",
+            model=self.vision_model,
+            messages=len(enriched),
+            tools=len(tools or []),
+        ):
+            response = self.client.chat.completions.create(**kwargs)
         return response.choices[0].message
 
     def transcribe_audio(self, audio_path: str, language: str = None) -> str:

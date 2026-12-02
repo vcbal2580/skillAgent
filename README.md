@@ -15,6 +15,29 @@
 
 </div>
 
+### ⏱️ 运行耗时日志
+
+启动时会自动把请求、LLM、Skill 和天气接口的分段耗时写入 `data/logs/skillagent.log`，
+同时输出到终端。每个聊天请求都有独立 `trace` ID，可在同一条时间线上看到：
+
+```text
+trace=a1b2... event=chat.complete duration_ms=...
+trace=a1b2... event=llm.chat.complete duration_ms=...
+trace=a1b2... event=skill.execute.complete duration_ms=... skill=get_weather
+trace=a1b2... event=weather.http.complete duration_ms=... endpoint=api.open-meteo.com/v1/forecast
+```
+
+可在 `config.yaml` 中调整日志位置和级别；日志不会记录用户消息、API Key 或天气 URL 的查询参数：
+
+```yaml
+logging:
+  level: "INFO"
+  console: true
+  file: "./data/logs/skillagent.log"
+  max_bytes: 5000000
+  backup_count: 3
+```
+
 ---
 
 ## ✨ 为什么选择 SkillAgent？

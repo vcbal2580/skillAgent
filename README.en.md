@@ -153,6 +153,23 @@ llm:
 </tr>
 </table>
 
+### Runtime timing logs
+
+Each run writes request, LLM, skill, and weather HTTP timings to
+`data/logs/skillagent.log` and the console. Events from one chat request share
+the same `trace` ID:
+
+```yaml
+logging:
+  level: "INFO"
+  console: true
+  file: "./data/logs/skillagent.log"
+  max_bytes: 5000000
+  backup_count: 3
+```
+
+Logs omit user messages, API keys, and weather URL query parameters.
+
 ### Run
 
 ```bash
