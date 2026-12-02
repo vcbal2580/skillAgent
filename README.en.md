@@ -25,6 +25,10 @@
 - **Multimodal out of the box** — Image understanding, voice input, PDF / Word / Excel parsing, all built in
 - **Lightweight & deployable** — Use it as a CLI today, expose a FastAPI service tomorrow
 
+### Optional: evaluate and release skill descriptions
+
+The local operator CLI (`python -m core.rsi_cli --help`) can draft a replacement description for one built-in skill and language, compare first-turn tool selection against the active baseline, and record approval, activation and rollback in SQLite. Enable `rsi.enabled` and run `python -m core.rsi_cli init` before starting an opted-in Agent. The feature is off by default; it neither runs skills during evaluation nor exposes remote management routes. Evaluation sends synthetic cases and tool definitions to the configured model. See the [operator walkthrough](README.md#受控-rsi评测并发布技能描述) and [example routing suite](examples/rsi-weather-zh.json).
+
 ---
 
 ## 🚀 Core Capabilities

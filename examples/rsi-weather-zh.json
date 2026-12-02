@@ -1,0 +1,8 @@
+[
+  {"prompt": "我在苏州，明早出门要带伞吗？", "expected": "get_weather"},
+  {"prompt": "深圳未来三天的最高温分别是多少？", "expected": "get_weather"},
+  {"prompt": "东京现在是几点？", "expected": "get_datetime"},
+  {"prompt": "查一下本周最新的航天新闻。", "expected": "web_search"},
+  {"prompt": "把“早上好”翻译成英语。", "expected": null},
+  {"prompt": "解释一下什么是降水概率，不用查实时天气。", "expected": null}
+]
