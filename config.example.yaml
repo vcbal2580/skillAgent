@@ -98,9 +98,9 @@ agent:
 # to a separate writer. It does not expose sub-agent replies to the user.
 council:
   enabled: false
-  mode: "three_model" # three_model | same_model | mixed
+  mode: "same_model" # three_model | same_model | mixed
   timeout_seconds: 60
-  max_rounds: 2
+  max_rounds: 4
   min_agreement: 0.67
   require_citations: true
   allow_tools: false
