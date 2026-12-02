@@ -2,8 +2,13 @@
 Knowledge management skill - save, search, list, delete personal knowledge.
 """
 
+from functools import cached_property
+from typing import TYPE_CHECKING
+
 from skills.base import BaseSkill
-from knowledge.knowledge_manager import KnowledgeManager
+
+if TYPE_CHECKING:
+    from knowledge.knowledge_manager import KnowledgeManager
 
 
 class KnowledgeSkill(BaseSkill):
@@ -33,8 +38,10 @@ class KnowledgeSkill(BaseSkill):
         "required": ["action"],
     }
 
-    def __init__(self):
-        self.km = KnowledgeManager()
+    @cached_property
+    def km(self) -> "KnowledgeManager":
+        from knowledge.knowledge_manager import KnowledgeManager
+        return KnowledgeManager()
 
     def execute(self, action: str, content: str = "", tags: str = "") -> str:
         from core.i18n import _

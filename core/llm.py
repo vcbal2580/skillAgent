@@ -4,9 +4,13 @@ Supports text, vision (image), and audio (transcription) modalities.
 """
 
 import base64
+from functools import cached_property
 from pathlib import Path
-from openai import OpenAI
+from typing import TYPE_CHECKING
 from core.config import config
+
+if TYPE_CHECKING:
+    from openai import OpenAI
 
 
 class LLMClient:
@@ -16,11 +20,10 @@ class LLMClient:
         api_key = config.get("llm.api_key", "")
         base_url = config.get("llm.base_url", "")
 
-        kwargs = {"api_key": api_key}
+        self._client_options = {"api_key": api_key}
         if base_url:
-            kwargs["base_url"] = base_url
+            self._client_options["base_url"] = base_url
 
-        self.client = OpenAI(**kwargs)
         self.model = config.get("llm.model", "gpt-4o-mini")
         # Vision model - falls back to the same model (gpt-4o / qwen-vl-plus etc.)
         self.vision_model = config.get("llm.vision_model", self.model)
@@ -28,6 +31,11 @@ class LLMClient:
         self.stt_model = config.get("stt.openai_model", "whisper-1")
         self.temperature = config.get("llm.temperature", 0.7)
         self.max_tokens = config.get("llm.max_tokens", 2048)
+
+    @cached_property
+    def client(self) -> "OpenAI":
+        from openai import OpenAI
+        return OpenAI(**self._client_options)
 
     def chat(self, messages: list, tools: list = None, tool_choice: str = "auto") -> object:
         """
