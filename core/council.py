@@ -47,6 +47,7 @@ class CouncilResponse:
     evidence: list[dict] = field(default_factory=list)
     seat_status: list[dict] = field(default_factory=list)
     audit: dict = field(default_factory=dict)
+    clarification_questions: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -58,6 +59,7 @@ class CouncilResponse:
             "evidence": self.evidence,
             "seat_status": self.seat_status,
             "audit": self.audit,
+            "clarification_questions": self.clarification_questions,
         }
 
 
@@ -112,6 +114,145 @@ def _extract_json(text: str) -> dict:
     raise ValueError("response did not contain a JSON object")
 
 
+_RISK_LEVELS = {"low", "medium", "high", "critical", "unknown"}
+_UNKNOWN_TERMS = {
+    "unknown",
+    "cannot determine",
+    "can't determine",
+    "cannot be determined",
+    "unable to determine",
+    "indeterminate",
+    "未知",
+    "无法确定",
+    "不能确定",
+    "难以确定",
+}
+
+
+def _normalize_unknown(value) -> str:
+    text = str(value).strip()
+    return "unknown" if text.casefold().replace("。", "") in _UNKNOWN_TERMS else text
+
+
+def _text_items(value):
+    if isinstance(value, str) and value.strip():
+        yield value.strip()
+    elif isinstance(value, list):
+        for item in value:
+            yield from _text_items(item)
+
+
+def _writer_followup(written: dict) -> tuple[list[str], list[str]]:
+    questions = list(_text_items(written.get("clarification_questions")))
+    disagreements = []
+    entries = written.get("disagreements", [])
+    for entry in entries if isinstance(entries, list) else [entries]:
+        if isinstance(entry, dict):
+            # Older writers group missing facts by seat instead of asking questions.
+            if not written.get("clarification_questions"):
+                for text in _text_items(entry.get("unknowns")):
+                    for fact in re.split("[；;]", text):
+                        if fact.strip() and _normalize_unknown(fact) != "unknown":
+                            questions.append("请补充：" + fact.strip())
+            issues = list(_text_items(entry.get("disagreement")))
+            if not issues and not entry.get("unknowns"):
+                issues = ["席位报告了结构化分歧，详情见审计记录。"]
+            disagreements.extend(issues)
+        else:
+            disagreements.extend(_text_items(entry))
+    return list(dict.fromkeys(disagreements)), list(dict.fromkeys(questions))[:3]
+
+
+def _field_values(value) -> tuple[list[str], list[dict]]:
+    """Return canonical scalar candidates and original structured details."""
+    entries = value if isinstance(value, list) else [value]
+    values = []
+    details = []
+    for entry in entries:
+        if isinstance(entry, dict):
+            scalar = _normalize_unknown(entry.get("value", "unknown"))
+            detail = dict(entry)
+            detail["value"] = scalar
+            details.append(detail)
+        else:
+            scalar = _normalize_unknown(entry)
+        if scalar:
+            values.append(scalar)
+    return list(dict.fromkeys(values)), details
+
+
+def _normalize_seat_output(output: dict) -> dict:
+    normalized = dict(output)
+
+    answer_values, answer_details = _field_values(normalized.get("answer", "unknown"))
+    normalized["answer"] = answer_values[0] if len(answer_values) == 1 else "unknown"
+    if answer_details or len(answer_values) > 1:
+        normalized["answer_details"] = answer_details or [
+            {"value": value, "reason": "multiple substantive values"} for value in answer_values
+        ]
+
+    risk_values, risk_details = _field_values(normalized.get("risk_level", "unknown"))
+    canonical_risks = [
+        value.casefold() for value in risk_values if value.casefold() in _RISK_LEVELS
+    ]
+    normalized["risk_level"] = canonical_risks[0] if len(canonical_risks) == 1 else "unknown"
+    normalized["risk_reason"] = str(normalized.get("risk_reason", "")).strip()
+    if risk_details:
+        normalized["risk_level_details"] = risk_details
+        if not normalized["risk_reason"]:
+            reasons = [
+                str(item.get("reason", "")).strip()
+                for item in risk_details
+                if str(item.get("reason", "")).strip()
+            ]
+            normalized["risk_reason"] = "; ".join(dict.fromkeys(reasons))
+    elif len(canonical_risks) > 1:
+        normalized["risk_level_details"] = [
+            {"value": value, "reason": "conflicting values"} for value in canonical_risks
+        ]
+        normalized["risk_reason"] = "Risk labels conflict and cannot be merged safely."
+
+    unknowns = normalized.get("unknowns", [])
+    if not isinstance(unknowns, list):
+        unknowns = [unknowns]
+    deduplicated = []
+    seen = set()
+    for value in unknowns:
+        item = _normalize_unknown(value)
+        key = item.casefold()
+        if item and key not in seen:
+            seen.add(key)
+            deduplicated.append(item)
+    normalized["unknowns"] = deduplicated
+    return normalized
+
+
+def _risk_inconsistencies(outputs: list[dict]) -> list[str]:
+    risks = {
+        output.get("risk_level")
+        for output in outputs
+        if output.get("risk_level") in {"low", "medium", "high", "critical"}
+    }
+    missing_reasons = [
+        output.get("seat_id", "unknown seat")
+        for output in outputs
+        if output.get("risk_level") in {"high", "critical"} and not output.get("risk_reason")
+    ]
+    issues = []
+    if len(risks) > 1:
+        issues.append(
+            "risk_level labels differ across seats: "
+            + ", ".join(sorted(risks))
+            + "; compare each risk_reason before treating them as disagreement"
+        )
+    if missing_reasons:
+        issues.append(
+            "high/critical risk_level lacks differentiated risk_reason: "
+            + ", ".join(missing_reasons)
+        )
+    return issues
+
+
 class CouncilOrchestrator:
     """Fan-out independent seats, blind-review candidates, and synthesize separately."""
 
@@ -157,6 +298,12 @@ class CouncilOrchestrator:
                     f"{role_prompts.get(role, '你负责独立审查。')}\n"
                     "这是独立首轮审议，不得读取任何其他席位结论。\n"
                     "只使用证据包中的 evidence_id；不得编造来源；无法验证时写 unknowns。\n"
+                    "risk_level 只能是 low、medium、high、critical、unknown；"
+                    "high 表示高影响且需要优先处置，critical 仅表示不可逆、灾难性或立即阻断的影响，"
+                    "并必须用 risk_reason 解释与 high 的区别。\n"
+                    "所有‘无法确定/不能判断/cannot determine’统一写成 unknown，禁止作为同义重复项。\n"
+                    "answer 必须是 JSON 字符串；risk_level 必须是单个 JSON 字符串；"
+                    "禁止返回 seat_id/value/reason 列表。\n"
                     "严格只返回一个 JSON 对象，不要 Markdown，不要额外解释。"
                 )
                 prompt = {
@@ -165,7 +312,7 @@ class CouncilOrchestrator:
                         f"原始问题：\n{question}\n\n"
                         f"证据包：\n{evidence_text}\n\n"
                         "输出字段：answer, claims[{claim,evidence_ids,confidence}], "
-                        "assumptions, counterpoints, unknowns, risk_level, failure_flags。"
+                        "assumptions, counterpoints, unknowns, risk_level, risk_reason, failure_flags。"
                     ),
                 }
                 messages = [
@@ -182,7 +329,7 @@ class CouncilOrchestrator:
             for future, (seat, messages) in futures.items():
                 try:
                     text = future.result(timeout=timeout)
-                    parsed = _extract_json(text)
+                    parsed = _normalize_seat_output(_extract_json(text))
                     parsed["seat_id"] = seat["id"]
                     parsed["model"] = seat["model"]
                     parsed["role"] = seat["role"]
@@ -240,6 +387,7 @@ class CouncilOrchestrator:
                 "counterpoints": output.get("counterpoints", []),
                 "unknowns": output.get("unknowns", []),
                 "risk_level": output.get("risk_level", "unknown"),
+                "risk_reason": output.get("risk_reason", ""),
             }
             candidate_map[label] = output["seat_id"]
 
@@ -313,6 +461,9 @@ class CouncilOrchestrator:
                             "content": (
                                 "你是独立席位修订轮，只能根据自己的首轮结论、盲评摘要和证据包修订。\n"
                                 "不得读取其他席位修订内容，不得新增证据包之外的来源。\n"
+                                "risk_level 仅使用 low/medium/high/critical/unknown；"
+                                "critical 必须通过 risk_reason 说明与 high 的实质区别。\n"
+                                "answer 和 risk_level 必须是标量字符串，不能是逐席位列表。\n"
                                 "严格只返回一个 JSON 对象，不要 Markdown。"
                             ),
                         },
@@ -324,7 +475,7 @@ class CouncilOrchestrator:
                                 f"你的首轮结论：\n{json.dumps(output, ensure_ascii=False)}\n\n"
                                 f"盲评摘要：\n{revision_summaries}\n\n"
                                 "修订并返回原字段：answer, claims, assumptions, "
-                                "counterpoints, unknowns, risk_level, failure_flags。"
+                                "counterpoints, unknowns, risk_level, risk_reason, failure_flags。"
                             ),
                         },
                     ]
@@ -337,7 +488,7 @@ class CouncilOrchestrator:
 
                 for future, (index, seat, original) in future_revisions.items():
                     try:
-                        revised = _extract_json(future.result(timeout=timeout))
+                        revised = _normalize_seat_output(_extract_json(future.result(timeout=timeout)))
                         revised["seat_id"] = seat["id"]
                         revised["model"] = seat["model"]
                         revised["role"] = seat["role"]
@@ -387,6 +538,12 @@ class CouncilOrchestrator:
                     "你是独立最终综合 Writer，不参与首轮或盲评，不得根据票数直接取多数。\n"
                     "只使用证据包和匿名盲评中的可验证内容；不得新增证据。\n"
                     "区分事实、推断、建议和未知项，并保留真实分歧。\n"
+                    "unknown、cannot determine、cannot be determined、无法确定具有相同语义，"
+                    "只能表达为 unknown。\n"
+                    "critical 与 high 不是同义词：只有存在不可逆、灾难性或立即阻断影响时才使用 critical，"
+                    "否则统一为 high；如果风险级别不一致却没有充分 risk_reason，必须记录分歧。\n"
+                    "answer 必须是 JSON 字符串，risk_level 若涉及时必须是单个 JSON 字符串；"
+                    "不得输出 seat_id/value/reason 列表。\n"
                     "严格只返回一个 JSON 对象，不要 Markdown。"
                 ),
             },
@@ -397,18 +554,23 @@ class CouncilOrchestrator:
                     f"证据包：\n{evidence_text}\n\n"
                     f"结构化首轮结论：\n{json.dumps(seat_outputs, ensure_ascii=False)}\n\n"
                     f"盲评摘要：\n{json.dumps(review_outputs, ensure_ascii=False)}\n\n"
-                    "输出 answer, confidence(high|medium|low|unknown), disagreements, "
+                    "disagreements 仅列真正的意见冲突（字符串数组），不要列缺失信息。"
+                    "clarification_questions 仅列用户能回答且会改变结论的关键问题，"
+                    "用用户的语言，每题只问一件事，最多三题。不要重复询问证据包中已回答的问题；"
+                    "已有信息足以给出结论，或继续追问不会改变结论时，返回 []。\n"
+                    "输出 answer, confidence(high|medium|low|unknown), disagreements, clarification_questions, "
                     "evidence_used(evidence_id列表), unsupported_claims。"
                 ),
             },
         ]
+        clarification_questions = []
+        written = {}
         try:
             written = _extract_json(self.runner(writer, writer_messages, timeout))
-            answer = str(written.get("answer", "")).strip()
+            answer_values, _ = _field_values(written.get("answer", "unknown"))
+            answer = answer_values[0] if len(answer_values) == 1 else "unknown"
             confidence = str(written.get("confidence", "low"))
-            disagreements = written.get("disagreements", [])
-            if not isinstance(disagreements, list):
-                disagreements = [str(disagreements)]
+            disagreements, clarification_questions = _writer_followup(written)
         except Exception as exc:
             answer = "最终 Writer 综合失败；已保留结构化首轮结论和盲评结果。"
             confidence = "low"
@@ -423,12 +585,16 @@ class CouncilOrchestrator:
                         if evidence_id in supported_ids
                     ]
 
+        disagreements.extend(_risk_inconsistencies(seat_outputs))
+        disagreements = list(dict.fromkeys(str(item) for item in disagreements if str(item).strip()))
+
         return CouncilResponse(
             trace_id=trace_id,
             mode=mode,
             answer=answer,
             confidence=confidence if confidence in {"high", "medium", "low", "unknown"} else "low",
             disagreements=disagreements,
+            clarification_questions=clarification_questions,
             evidence=evidence_items,
             seat_status=seat_status,
             audit={
@@ -438,6 +604,7 @@ class CouncilOrchestrator:
                 "candidate_map": candidate_map,
                 "seat_outputs": seat_outputs,
                 "reviews": review_outputs,
+                "writer_disagreements": written.get("disagreements", []),
                 "status": "completed",
             },
         )

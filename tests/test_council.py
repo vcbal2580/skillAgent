@@ -2,9 +2,11 @@ import copy
 import json
 import threading
 import unittest
+from unittest.mock import MagicMock, patch
 
 from core.config import config
-from core.council import CouncilOrchestrator, Evidence
+from core.council import CouncilOrchestrator, CouncilResponse, Evidence, _writer_followup
+from main import run_council_dialog
 
 
 class TestCouncil(unittest.TestCase):
@@ -156,6 +158,118 @@ class TestCouncil(unittest.TestCase):
         self.assertEqual(statuses["seat_b"], "error")
         self.assertIn("seat_a", statuses)
         self.assertEqual(result.answer, "部分席位成功")
+
+    def test_risk_and_unknown_labels_are_normalized_before_synthesis(self):
+        def runner(seat, messages, timeout):
+            text = json.dumps(messages, ensure_ascii=False)
+            if "匿名盲评席位" in text:
+                return json.dumps({
+                    "accuracy_issues": [],
+                    "evidence_gaps": [],
+                    "counterexamples": [],
+                    "unsupported_claims": [],
+                    "confidence": "medium",
+                    "require_revision": False,
+                })
+            if "独立最终综合 Writer" in text:
+                return json.dumps({
+                    "answer": "结论",
+                    "confidence": "medium",
+                    "disagreements": [],
+                })
+
+            return json.dumps({
+                "answer": "结论",
+                "claims": [],
+                "assumptions": [],
+                "counterpoints": [],
+                "unknowns": ["cannot determine", "无法确定", "公开资料不足"],
+                "risk_level": "critical" if seat["id"] == "seat_a" else "high",
+                "risk_reason": "" if seat["id"] == "seat_a" else "需优先处置",
+                "failure_flags": [],
+            })
+
+        result = CouncilOrchestrator(runner).deliberate("测试标签一致性")
+
+        for output in result.audit["seat_outputs"]:
+            self.assertEqual(output["unknowns"], ["unknown", "公开资料不足"])
+        self.assertTrue(any("risk_level labels differ" in item for item in result.disagreements))
+        self.assertTrue(any("lacks differentiated risk_reason" in item for item in result.disagreements))
+        self.assertIn("risk_reason", json.dumps(result.audit["seat_outputs"]))
+
+    def test_per_seat_lists_are_collapsed_to_scalar_fields(self):
+        def runner(seat, messages, timeout):
+            text = json.dumps(messages, ensure_ascii=False)
+            if "匿名盲评席位" in text:
+                return json.dumps({
+                    "accuracy_issues": [],
+                    "evidence_gaps": [],
+                    "counterexamples": [],
+                    "unsupported_claims": [],
+                    "confidence": "low",
+                    "require_revision": False,
+                })
+            if "独立最终综合 Writer" in text:
+                return json.dumps({"answer": "unknown", "confidence": "unknown", "disagreements": []})
+            return json.dumps({
+                "answer": [
+                    {"seat_id": "seat_a", "value": "unknown", "reason": "evidence_empty"},
+                    {"seat_id": "seat_b", "value": "无法确定", "reason": "no evidence"},
+                    {"seat_id": "seat_c", "value": "cannot determine", "reason": "insufficient facts"},
+                ],
+                "claims": [],
+                "assumptions": [],
+                "counterpoints": [],
+                "unknowns": [],
+                "risk_level": [
+                    {"seat_id": "seat_a", "value": "unknown", "reason": "lack of evidence"},
+                    {"seat_id": "seat_b", "value": "未知", "reason": "no empirical basis"},
+                ],
+                "failure_flags": [],
+            })
+
+        result = CouncilOrchestrator(runner).deliberate("测试结构归一")
+
+        for output in result.audit["seat_outputs"]:
+            self.assertEqual(output["answer"], "unknown")
+            self.assertEqual(output["risk_level"], "unknown")
+            self.assertIsInstance(output["answer"], str)
+            self.assertIsInstance(output["risk_level"], str)
+            self.assertTrue(output["answer_details"])
+            self.assertTrue(output["risk_level_details"])
+        self.assertEqual(result.answer, "unknown")
+
+
+    def test_legacy_writer_unknowns_are_prompts_not_printed_dicts(self):
+        issues, questions = _writer_followup({"disagreements": [
+            "方案成本存在分歧", {"risk_level": ["unknown"] * 3,
+                             "unknowns": [["所在城市；住房预算"], ["所在城市"]]},
+        ]})
+        self.assertEqual(issues, ["方案成本存在分歧"])
+        self.assertEqual(questions, ["请补充：所在城市", "请补充：住房预算"])
+
+    def test_cli_continues_until_convergence_or_a_round_is_skipped(self):
+        for last_reply in ("深圳", ""):
+            console = MagicMock()
+            console.input.side_effect = ["每月三千", last_reply]
+            with patch("core.council.CouncilOrchestrator") as factory:
+                deliberate = factory.return_value.deliberate
+                deliberate.side_effect = [
+                    CouncilResponse("trace", "mixed", "unknown", "unknown", clarification_questions=qs)
+                    for qs in (["预算是多少？"], ["所在城市？"], [])
+                ]
+                run_council_dialog(console, "如何选择？", "mixed")
+                self.assertEqual(console.input.call_count, 2)
+                self.assertEqual(deliberate.call_count, 3 if last_reply else 2)
+                for args, kwargs in deliberate.call_args_list:
+                    self.assertEqual((args, kwargs["mode"]), (("如何选择？",), "mixed"))
+                rounds = [call.kwargs["evidence"] for call in deliberate.call_args_list]
+                self.assertEqual(rounds[0], [])
+                self.assertEqual([e.excerpt for e in rounds[1]], ["预算是多少？\n每月三千"])
+                if last_reply:
+                    self.assertEqual(rounds[2][0], rounds[1][0])
+                    self.assertEqual(rounds[2][1].excerpt, "所在城市？\n深圳")
+                    self.assertNotEqual(rounds[2][0].evidence_id, rounds[2][1].evidence_id)
 
 
 if __name__ == "__main__":

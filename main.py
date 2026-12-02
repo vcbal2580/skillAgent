@@ -14,6 +14,48 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.config import config
 
 
+def run_council_dialog(console, question, mode):
+    from datetime import datetime, timezone
+    from rich.markdown import Markdown
+    from rich.panel import Panel
+    from rich.text import Text
+    from core.council import CouncilOrchestrator, Evidence
+
+    council = CouncilOrchestrator()
+    evidence = []
+    while True:
+        with console.status("[bold cyan]三席位审议中...[/bold cyan]", spinner="dots"):
+            result = council.deliberate(question, evidence=evidence, mode=mode)
+        console.print(Panel(Markdown(result.answer),
+                            title=Text(f"Council [{result.mode}] · {result.confidence}"),
+                            border_style="cyan"))
+        if result.disagreements:
+            console.print("[yellow]分歧[/yellow]")
+            for item in result.disagreements:
+                console.print(f"• {item}", markup=False)
+        console.print(f"[dim]Trace: {result.trace_id}[/dim]")
+        if not result.clarification_questions:
+            return
+        console.print("[yellow]待确认事项[/yellow]")
+        console.print("回车跳过此项，本轮全部跳过即结束。填写后将连同此前补充发送给配置的模型继续审议。")
+        new_evidence = []
+        for index, item in enumerate(result.clarification_questions, 1):
+            console.print(f"{index}. {item}", markup=False)
+            try:
+                reply = console.input("[bold green]补充 > [/bold green]").strip()
+            except EOFError:
+                return
+            if reply:
+                new_evidence.append(Evidence(
+                    evidence_id=f"U-{len(evidence) + len(new_evidence) + 1}", source="CLI 用户自述（未经核实）",
+                    retrieved_at=datetime.now(timezone.utc).isoformat(),
+                    excerpt=f"{item}\n{reply}", access="private",
+                ))
+        if not new_evidence:
+            return
+        evidence = evidence + new_evidence
+
+
 def run_cli():
     """Run the interactive CLI chat interface."""
     from rich.console import Console
@@ -72,19 +114,7 @@ def run_cli():
                         console.print("[yellow]Council is disabled. Enable it in config.yaml.[/yellow]")
                         continue
                     try:
-                        from core.council import CouncilOrchestrator
-                        with console.status("[bold cyan]三席位审议中...[/bold cyan]", spinner="dots"):
-                            result = CouncilOrchestrator().deliberate(question, mode=mode)
-                        console.print(Panel(
-                            Markdown(result.answer),
-                            title=f"Council [{result.mode}] · {result.confidence}",
-                            border_style="cyan",
-                        ))
-                        if result.disagreements:
-                            console.print("[yellow]分歧/未决事项[/yellow]")
-                            for item in result.disagreements:
-                                console.print(f"• {item}")
-                        console.print(f"[dim]Trace: {result.trace_id}[/dim]")
+                        run_council_dialog(console, question, mode)
                     except Exception as exc:
                         console.print(f"[red]Council error: {exc}[/red]")
                     continue
