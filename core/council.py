@@ -101,16 +101,26 @@ def _config_hash() -> str:
 
 
 def _extract_json(text: str) -> dict:
+    if not isinstance(text, str):
+        raise ValueError("response is not text")
     text = text.strip()
+    candidates = []
     if text.startswith("{") and text.endswith("}"):
-        return json.loads(text)
+        candidates.append(text)
     match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL | re.IGNORECASE)
     if match:
-        return json.loads(match.group(1))
+        candidates.append(match.group(1))
     start = text.find("{")
     end = text.rfind("}")
     if start >= 0 and end > start:
-        return json.loads(text[start:end + 1])
+        candidates.append(text[start:end + 1])
+    for candidate in dict.fromkeys(candidates):
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
     raise ValueError("response did not contain a JSON object")
 
 
@@ -143,6 +153,8 @@ def _text_items(value):
 
 
 def _writer_followup(written: dict) -> tuple[list[str], list[str]]:
+    if not isinstance(written, dict):
+        raise ValueError("Writer response is not a JSON object")
     questions = list(_text_items(written.get("clarification_questions")))
     disagreements = []
     entries = written.get("disagreements", [])
@@ -182,6 +194,8 @@ def _field_values(value) -> tuple[list[str], list[dict]]:
 
 
 def _normalize_seat_output(output: dict) -> dict:
+    if not isinstance(output, dict):
+        raise ValueError("seat response is not a JSON object")
     normalized = dict(output)
 
     answer_values, answer_details = _field_values(normalized.get("answer", "unknown"))
@@ -224,6 +238,21 @@ def _normalize_seat_output(output: dict) -> dict:
             seen.add(key)
             deduplicated.append(item)
     normalized["unknowns"] = deduplicated
+
+    claims = normalized.get("claims", [])
+    if not isinstance(claims, list):
+        claims = [claims]
+    normalized_claims = []
+    for claim in claims:
+        if isinstance(claim, dict):
+            normalized_claims.append(claim)
+        elif isinstance(claim, str) and claim.strip():
+            normalized_claims.append({
+                "claim": claim.strip(),
+                "evidence_ids": [],
+                "confidence": "unknown",
+            })
+    normalized["claims"] = normalized_claims
     return normalized
 
 
@@ -580,6 +609,8 @@ class CouncilOrchestrator:
             supported_ids = {item["evidence_id"] for item in evidence_items}
             for output in seat_outputs:
                 for claim in output.get("claims", []):
+                    if not isinstance(claim, dict):
+                        continue
                     claim["evidence_ids"] = [
                         evidence_id for evidence_id in claim.get("evidence_ids", [])
                         if evidence_id in supported_ids

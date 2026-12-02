@@ -271,6 +271,40 @@ class TestCouncil(unittest.TestCase):
                     self.assertEqual(rounds[2][1].excerpt, "所在城市？\n深圳")
                     self.assertNotEqual(rounds[2][0].evidence_id, rounds[2][1].evidence_id)
 
+    def test_plain_string_model_responses_are_reported_as_errors(self):
+        def runner(seat, messages, timeout):
+            text = json.dumps(messages, ensure_ascii=False)
+            if "匿名盲评席位" in text:
+                return "not a JSON object"
+            if "独立最终综合 Writer" in text:
+                return '"plain string writer result"'
+            return "plain string seat result"
+
+        result = CouncilOrchestrator(runner).deliberate("测试字符串响应")
+
+        self.assertEqual(result.answer, "审议未产生可用结论：所有席位均失败或超时。")
+        self.assertEqual(result.confidence, "unknown")
+        self.assertTrue(all(item["status"] == "error" for item in result.seat_status))
+        self.assertIn(
+            "response did not contain a JSON object",
+            ";".join(item.get("error", "") for item in result.seat_status),
+        )
+
+    def test_writer_json_string_is_not_treated_as_a_dict(self):
+        def runner(seat, messages, timeout):
+            text = json.dumps(messages, ensure_ascii=False)
+            if "匿名盲评席位" in text:
+                return '{"accuracy_issues":[],"evidence_gaps":[],"counterexamples":[],"unsupported_claims":[],"confidence":"high","require_revision":false}'
+            if "独立最终综合 Writer" in text:
+                return '"not an object"'
+            return '{"answer":"结论","claims":[],"assumptions":[],"counterpoints":[],"unknowns":[],"risk_level":"medium","risk_reason":"","failure_flags":[]}'
+
+        result = CouncilOrchestrator(runner).deliberate("测试 Writer 字符串")
+
+        self.assertIn("writer_error", result.disagreements[0])
+        self.assertIn("response did not contain a JSON object",
+                      ";".join(result.disagreements))
+
 
 if __name__ == "__main__":
     unittest.main()
